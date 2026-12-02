@@ -387,8 +387,9 @@ def mirror_record(p, ci):
         img = re.sub(r"^https://", "http://", img)
     tags = list(dict.fromkeys(t.strip() for t in (p.get("product_tag") or []) if t.strip()))
     # 링크: Cafe24와 동일한 추적 파라미터 필수
-    #   cafe_mkt=naver_ks → detail.html의 utm 부여 스크립트 + Cafe24 네이버쇼핑 매출 집계(판매지수 EP)
-    base = f"{MALL_URL}/product/detail.html?product_no={pid}&cate_no={cn or ''}&display_group=1&cafe_mkt=naver_ks"
+    #   2026-11-30: cafe_mkt=naver_ks 제거. 10/06 자체 EP 전환 후 이 값이 붙은 유입은 GA에서
+    #   naver/cpc·naver/shopping 대신 referral·direct로 잡혔음(Cafe24 EP 시절 랜딩 URL엔 없었음).
+    base = f"{MALL_URL}/product/detail.html?product_no={pid}&cate_no={cn or ''}&display_group=1"
     link = base + "&mkt_in=Y&ghost_mall_id=naver&ref=naver_open"
     mlink = base
     return {
@@ -480,8 +481,10 @@ def validate(rows):
         for f in ("order_made",):
             if r[f] not in ("", "Y"): errs.append(f"#{pid} {f}는 Y 또는 공란")
         if r["review_count"] and not r["review_count"].isdigit(): errs.append(f"#{pid} 리뷰수 형식")
-        if "cafe_mkt=naver_ks" not in r["link"] or "cafe_mkt=naver_ks" not in r["mobile_link"]:
-            errs.append(f"#{pid} 링크 추적 파라미터 누락 (판매지수·GA 유입 끊김)")
+        if f"product_no={pid}&" not in r["link"] or f"product_no={pid}&" not in r["mobile_link"]:
+            errs.append(f"#{pid} 링크 상품번호 불일치")
+        if "cafe_mkt=" in r["link"] or "cafe_mkt=" in r["mobile_link"]:
+            errs.append(f"#{pid} 링크에 cafe_mkt 남음 (GA 네이버 쇼핑 분류 깨짐)")
     # 네이버: 다수 상품에 동일 대표이미지 → 해당 이미지 상품 전체 노출중단
     from collections import Counter
     dup = [u for u, n in Counter(r["image_link"] for r in rows).items() if n > 1]
