@@ -375,6 +375,9 @@ def shipping_fee(p):
     return "0" if int(float(p.get("price") or 0)) >= FREE_SHIPPING_THRESHOLD else str(BASE_SHIPPING_FEE)
 
 
+UTM_QS = "&utm_source=naver&utm_medium=shopping&utm_campaign=knowledge_shopping"
+
+
 def mirror_record(p, ci):
     """p: 상품(dict), ci: {'cn': 대표분류번호, 'path': [분류명...], 'allnames': 전체소속분류명}"""
     pid = str(p["product_no"])
@@ -387,9 +390,12 @@ def mirror_record(p, ci):
         img = re.sub(r"^https://", "http://", img)
     tags = list(dict.fromkeys(t.strip() for t in (p.get("product_tag") or []) if t.strip()))
     # 링크: Cafe24와 동일한 추적 파라미터 필수
-    #   2026-11-30: cafe_mkt=naver_ks 제거. 10/06 자체 EP 전환 후 이 값이 붙은 유입은 GA에서
-    #   naver/cpc·naver/shopping 대신 referral·direct로 잡혔음(Cafe24 EP 시절 랜딩 URL엔 없었음).
-    base = f"{MALL_URL}/product/detail.html?product_no={pid}&cate_no={cn or ''}&display_group=1"
+    #   cafe_mkt=naver_ks → Cafe24 자체 유입통계(광고매체 판정 0순위 신호)
+    #   utm_* → GA 기본값 = 쇼핑 무료노출(naver/shopping/knowledge_shopping). Cafe24 EP와 같은 값.
+    #   쇼핑검색광고 클릭은 네이버 광고 캠페인의 'URL 파라미터 값 변경'(trackingUrlCustomParams)이
+    #   이 utm 값을 naver/cpc/shopping 등으로 바꾼다 → 링크에 utm이 없으면 광고 분류도 깨짐(10/08~12/30 사례).
+    base = (f"{MALL_URL}/product/detail.html?product_no={pid}&cate_no={cn or ''}&display_group=1"
+            f"&cafe_mkt=naver_ks{UTM_QS}")
     link = base + "&mkt_in=Y&ghost_mall_id=naver&ref=naver_open"
     mlink = base
     return {
@@ -483,8 +489,9 @@ def validate(rows):
         if r["review_count"] and not r["review_count"].isdigit(): errs.append(f"#{pid} 리뷰수 형식")
         if f"product_no={pid}&" not in r["link"] or f"product_no={pid}&" not in r["mobile_link"]:
             errs.append(f"#{pid} 링크 상품번호 불일치")
-        if "cafe_mkt=" in r["link"] or "cafe_mkt=" in r["mobile_link"]:
-            errs.append(f"#{pid} 링크에 cafe_mkt 남음 (GA 네이버 쇼핑 분류 깨짐)")
+        for _f in ("link", "mobile_link"):
+            if "cafe_mkt=naver_ks" not in r[_f] or UTM_QS.lstrip("&") not in r[_f]:
+                errs.append(f"#{pid} {_f} 추적 파라미터 누락 (cafe_mkt·utm — Cafe24 통계·GA 분류 깨짐)")
     # 네이버: 다수 상품에 동일 대표이미지 → 해당 이미지 상품 전체 노출중단
     from collections import Counter
     dup = [u for u, n in Counter(r["image_link"] for r in rows).items() if n > 1]
